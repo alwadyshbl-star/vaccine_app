@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{userId} {
+      // قراءة مسموح بها للمستخدمين المصادقين
+      allow read: if request.auth != null;
+
+      // إنشاء: مصادق ويجب أن يطابق الحقل uid المُرسَل uid الخاص بالمصادق
+      // ولا يسمح بتعيين role = 'admin' من الواجهة الأمامية
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role != 'admin';
+
+      // تحديث: فقط صاحب المستند يمكنه تعديل بياناته،
+      // ولا يسمح بتغيير الحقل 'role' إلا لمستخدم يحمل custom claim 'admin'
+      allow update: if request.auth != null
+        && resource.data.uid == request.auth.uid
+        && (
+          // يسمح بالتحديث إذا لم يتغير الدور
+          request.resource.data.role == resource.data.role
+          // أو إذا كان صاحب الطلب لديه علامة admin
+          || request.auth.token.admin == true
+        );
+
+      // حذف: لا نسمح بالحذف من العميل مباشرة
+      allow delete: if false;
+    }
+
+    // قواعد خاصة بتطبيق "الأطفال" الذي يضيفه الآباء والموظفون
+    match /children/{childId} {
+      function isAdmin() {
+        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      }
+      function isCenter() {
+        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'center';
+      }
+
+      // الأب يستخدم التطبيق لإضافة طفل خاص به، لا يمكنه الموافقة
+      allow create: if request.auth != null
+        && request.resource.data.parentId == request.auth.uid
+        && request.resource.data.approved == false;
+
+      // القراءة مسموحة للأب، للمشرف أو للمركز
+      allow read: if request.auth != null && (
+        request.auth.uid == resource.data.parentId
+        || isAdmin()
+        || isCenter()
+      );
+
+      // التحديث: الأب يمكنه تعديل بياناته قبل الموافقة
+      // أما المركز أو المشرف فيسمح لهم بتعيين approved=true
+      allow update: if request.auth != null && (
+        (request.auth.uid == resource.data.parentId
+          && resource.data.approved == false
+          && request.resource.data.approved == resource.data.approved)
+        || ((isAdmin() || isCenter())
+            && request.resource.data.approved == true)
+      );
+
+      // لا نسمح بحذف من العميل مباشرة
+      allow delete: if false;
+    }
+
+    // إيقاف الوصول لباقي المستندات افتراضيًا
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
