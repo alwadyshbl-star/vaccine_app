@@ -1,9 +1,10 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart'; // <-- 1. استيراد Firestore
 import 'package:flutter/material.dart';
-import 'login_screen.dart';
-import '../../home/screens/home_screen.dart';
+
 import '../../../services/auth_service.dart';
+import '../../../utils/app_ui.dart';
+import '../../home/screens/home_screen.dart';
+import 'login_screen.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -13,17 +14,33 @@ class SignUpScreen extends StatefulWidget {
 }
 
 class _SignUpScreenState extends State<SignUpScreen> {
-  // 2. إضافة Controllers للحقول الجديدة
   final _fullNameController = TextEditingController();
+  final _centerNameController = TextEditingController();
+  final _centerLocationController = TextEditingController();
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  String _selectedRole = 'user'; // roles: 'user' or 'center'
-
   final _formKey = GlobalKey<FormState>();
+
+  String _selectedRole = 'user';
   String? _errorMessage;
   bool _isLoading = false;
+
+  bool get _isCenterAccount =>
+      _selectedRole == 'counter' || _selectedRole == 'center';
+
+  @override
+  void dispose() {
+    _fullNameController.dispose();
+    _centerNameController.dispose();
+    _centerLocationController.dispose();
+    _phoneController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
 
   Future<void> _signUp() async {
     if (!_formKey.currentState!.validate()) return;
@@ -34,252 +51,325 @@ class _SignUpScreenState extends State<SignUpScreen> {
     });
 
     try {
-      // Use centralized AuthService to create auth user and write users/{uid}
-      final authService = AuthService();
-      final user = await authService.signUp(
+      await AuthService().signUp(
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
         fullName: _fullNameController.text.trim(),
         phone: _phoneController.text.trim(),
         role: _selectedRole,
+        centerName: _isCenterAccount ? _centerNameController.text.trim() : null,
+        centerLocation: _isCenterAccount
+            ? _centerLocationController.text.trim()
+            : null,
       );
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إنشاء الحساب بنجاح')));
-        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const HomeScreen()));
-      }
-
-    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تم إنشاء الحساب بنجاح')));
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const HomeScreen()));
+    } on FirebaseAuthException catch (error) {
       setState(() {
-        _errorMessage = e.message ?? "An unknown error occurred.";
+        _errorMessage =
+            error.message ?? 'تعذر إنشاء الحساب الآن، حاول مرة أخرى.';
       });
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
 
-  // Note: Firestore writes are handled inside AuthService.signUp()
-
-  // Utility to create the example center/admin documents from the user's message
-  Future<void> _createSampleCenterDocs() async {
-    final usersCollection = FirebaseFirestore.instance.collection('users');
-
-    final centerDoc = {
-      'createdAt': Timestamp.fromDate(DateTime.parse('2026-02-07T17:49:10Z')),
-      'email': 'center@gmail.com',
-      'fullName': 'Shabwa Health Center',
-      'phone': '733999888',
-      'role': 'center',
-      'uid': 'AZwRcc3t8kXb2pheNrI8vF6s9Rq1',
-    };
-
-    try {
-      // Attempt to create sample docs; may fail if rules disallow
-      await usersCollection.doc('u_center_001').set(centerDoc);
-
-      final parentDoc = Map<String, dynamic>.from(centerDoc);
-      parentDoc['uid'] = 'u_parent_001';
-      parentDoc['fullName'] = 'Parent Account';
-      parentDoc['role'] = 'admin';
-      await usersCollection.doc('u_parent_001').set(parentDoc);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إنشاء مستندات المثال')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('غير مسموح بإنشاء مستندات المثال من العميل (صلاحيات)')));
-    }
-  }
-
-
-  @override
-  void dispose() {
-    _fullNameController.dispose();
-    _phoneController.dispose();
-    _emailController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
-    super.dispose();
+  Widget _buildRoleTile({
+    required String value,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+  }) {
+    final selected = _selectedRole == value;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _selectedRole = value),
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: selected ? color.withValues(alpha: 0.10) : AppColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? color : AppColors.border,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: color),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('إنشاء حساب'),
-        centerTitle: true,
-        elevation: 0,
-      ),
-      body: Center(
+      body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 32.0, vertical: 24.0),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Header section
-                Text(
-                  'إنشاء حساب جديد',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF333333),
-                      ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'انضم إلى نظام إدارة التطعيمات',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: const Color(0xFF666666),
-                      ),
-                ),
-                const SizedBox(height: 36),
-
-                // Full name field
-                TextFormField(
-                  controller: _fullNameController,
-                  decoration: const InputDecoration(labelText: 'الاسم الكامل'),
-                  validator: (value) => value == null || value.isEmpty ? 'الرجاء إدخال الاسم الكامل' : null,
-                ),
-                const SizedBox(height: 18),
-
-                // Phone field
-                TextFormField(
-                  controller: _phoneController,
-                  decoration: const InputDecoration(labelText: 'رقم الهاتف'),
-                  keyboardType: TextInputType.phone,
-                  validator: (value) => value == null || value.isEmpty ? 'الرجاء إدخال رقم الهاتف' : null,
-                ),
-                const SizedBox(height: 18),
-
-                // Role selector
-                DropdownButtonFormField<String>(
-                  value: _selectedRole,
-                  decoration: const InputDecoration(labelText: 'الدور'),
-                  items: const [
-                    DropdownMenuItem(value: 'user', child: Text('مستخدم عادي')),
-                    DropdownMenuItem(value: 'center', child: Text('مركز صحي / إدارة')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedRole = v);
-                  },
-                ),
-                const SizedBox(height: 18),
-
-                // Email field
-                TextFormField(
-                  controller: _emailController,
-                  decoration: const InputDecoration(
-                    labelText: 'البريد الإلكتروني',
-                    hintText: 'example@email.com',
-                  ),
-                  keyboardType: TextInputType.emailAddress,
-                  textDirection: TextDirection.ltr,
-                  validator: (value) {
-                    if (value == null || value.isEmpty || !value.contains('@')) {
-                      return 'الرجاء إدخال بريد إلكتروني صالح';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 18),
-
-                // Password field
-                TextFormField(
-                  controller: _passwordController,
-                  decoration: const InputDecoration(labelText: 'كلمة المرور'),
-                  obscureText: true,
-                  validator: (value) {
-                    if (value == null || value.length < 6) {
-                      return 'يجب أن تكون كلمة المرور 6 أحرف على الأقل';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 18),
-
-                // Confirm password field
-                TextFormField(
-                  controller: _confirmPasswordController,
-                  decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور'),
-                  obscureText: true,
-                  validator: (value) {
-                    if (value != _passwordController.text) {
-                      return 'كلمتا المرور غير متطابقتين';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 28),
-
-                // Error message
-                if (_errorMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16.0),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
+          padding: AppThemeTokens.pagePadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 12),
+              AppCard(
+                color: AppColors.surfaceAlt,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 58,
+                      height: 58,
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.error.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.error.withOpacity(0.3),
-                        ),
+                        color: AppColors.primarySoft,
+                        borderRadius: BorderRadius.circular(18),
                       ),
-                      child: Text(
-                        _errorMessage!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                          fontSize: 13,
-                        ),
-                        textAlign: TextAlign.center,
+                      child: const Icon(
+                        Icons.person_add_alt_1_rounded,
+                        color: AppColors.primary,
+                        size: 28,
                       ),
                     ),
-                  ),
-
-                // Sign up button
-                _isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : ElevatedButton(
-                        onPressed: _signUp,
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          backgroundColor: const Color(0xFF4A90A4),
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                    const SizedBox(height: 18),
+                    Text(
+                      'إنشاء حساب جديد',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'اختر نوع الحساب المناسب ثم أكمل بيانات التسجيل للوصول إلى خدمات التطبيق.',
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: AppColors.textSecondary,
+                        height: 1.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              AppThemeTokens.sectionGap,
+              AppCard(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SectionTitle(
+                        title: 'نوع الحساب',
+                        subtitle: 'صلاحيات كل واجهة تختلف بحسب الدور المحدد.',
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          _buildRoleTile(
+                            value: 'user',
+                            title: 'ولي الأمر',
+                            subtitle:
+                                'إضافة الأطفال ومتابعة التطعيمات وسجل الطلبات.',
+                            icon: Icons.family_restroom_outlined,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 12),
+                          _buildRoleTile(
+                            value: 'counter',
+                            title: 'المركز الصحي',
+                            subtitle:
+                                'إدارة التطعيمات والطلبات واعتماد الجرعات.',
+                            icon: Icons.local_hospital_outlined,
+                            color: AppColors.success,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      TextFormField(
+                        controller: _fullNameController,
+                        decoration: const InputDecoration(
+                          labelText: 'الاسم الكامل',
+                          prefixIcon: Icon(Icons.badge_outlined),
+                        ),
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? 'أدخل الاسم الكامل'
+                            : null,
+                      ),
+                      if (_isCenterAccount) ...[
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _centerNameController,
+                          decoration: const InputDecoration(
+                            labelText: 'اسم المركز الصحي',
+                            prefixIcon: Icon(Icons.local_hospital_outlined),
+                          ),
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'أدخل اسم المركز الصحي'
+                              : null,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _centerLocationController,
+                          decoration: const InputDecoration(
+                            labelText: 'موقع المركز الصحي',
+                            prefixIcon: Icon(Icons.place_outlined),
+                          ),
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'أدخل موقع المركز الصحي'
+                              : null,
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _phoneController,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'رقم الهاتف',
+                          prefixIcon: Icon(Icons.phone_outlined),
+                        ),
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? 'أدخل رقم الهاتف'
+                            : null,
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        textDirection: TextDirection.ltr,
+                        decoration: const InputDecoration(
+                          labelText: 'البريد الإلكتروني',
+                          prefixIcon: Icon(Icons.alternate_email_rounded),
+                          hintText: 'example@email.com',
+                        ),
+                        validator: (value) {
+                          if (value == null ||
+                              value.trim().isEmpty ||
+                              !value.contains('@')) {
+                            return 'أدخل بريدًا إلكترونيًا صحيحًا';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'كلمة المرور',
+                          prefixIcon: Icon(Icons.lock_outline_rounded),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().length < 6) {
+                            return 'يجب أن تكون كلمة المرور 6 أحرف على الأقل';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _confirmPasswordController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'تأكيد كلمة المرور',
+                          prefixIcon: Icon(Icons.verified_user_outlined),
+                        ),
+                        validator: (value) {
+                          if (value != _passwordController.text) {
+                            return 'كلمتا المرور غير متطابقتين';
+                          }
+                          return null;
+                        },
+                      ),
+                      if (_errorMessage != null) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.dangerSoft,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFF3C1C1)),
+                          ),
+                          child: Text(
+                            _errorMessage!,
+                            style: const TextStyle(
+                              color: AppColors.danger,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        child: const Text(
-                          'إنشاء الحساب',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                const SizedBox(height: 20),
-
-                // Sign in link
-                Center(
-                  child: TextButton(
-                    onPressed: () {
-                      Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(builder: (_) => const LoginScreen()),
-                      );
-                    },
-                    child: const Text(
-                      'هل لديك حساب؟ تسجيل الدخول',
-                      style: TextStyle(
-                        color: Color(0xFF4A90A4),
-                        fontSize: 14,
-                      ),
-                    ),
+                      ],
+                      const SizedBox(height: 18),
+                      _isLoading
+                          ? const Center(child: CircularProgressIndicator())
+                          : ElevatedButton.icon(
+                              onPressed: _signUp,
+                              icon: const Icon(Icons.how_to_reg_rounded),
+                              label: const Text('إنشاء الحساب'),
+                            ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 16),
+              AppCard(
+                child: Row(
+                  children: [
+                    const Icon(Icons.login_rounded, color: AppColors.primary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'لديك حساب بالفعل؟ يمكنك العودة مباشرة إلى شاشة تسجيل الدخول.',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textSecondary,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(
+                            builder: (_) => const LoginScreen(),
+                          ),
+                        );
+                      },
+                      child: const Text('تسجيل الدخول'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

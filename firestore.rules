@@ -2,67 +2,111 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return isSignedIn()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : null;
+    }
+
+    function isUser() {
+      return role() == 'user';
+    }
+
+    function isCounter() {
+      return role() == 'counter' || role() == 'center';
+    }
+
+    function childDoc(childId) {
+      return get(/databases/$(database)/documents/children/$(childId));
+    }
+
+    function ownsChild(childId) {
+      return isSignedIn()
+        && childDoc(childId).data.parentId == request.auth.uid;
+    }
+
     match /users/{userId} {
-      // قراءة مسموح بها للمستخدمين المصادقين
-      allow read: if request.auth != null;
+      allow read: if isSignedIn();
 
-      // إنشاء: مصادق ويجب أن يطابق الحقل uid المُرسَل uid الخاص بالمصادق
-      // ولا يسمح بتعيين role = 'admin' من الواجهة الأمامية
-      allow create: if request.auth != null
+      allow create: if isSignedIn()
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.role != 'admin';
-
-      // تحديث: فقط صاحب المستند يمكنه تعديل بياناته،
-      // ولا يسمح بتغيير الحقل 'role' إلا لمستخدم يحمل custom claim 'admin'
-      allow update: if request.auth != null
-        && resource.data.uid == request.auth.uid
         && (
-          // يسمح بالتحديث إذا لم يتغير الدور
-          request.resource.data.role == resource.data.role
-          // أو إذا كان صاحب الطلب لديه علامة admin
-          || request.auth.token.admin == true
+          request.resource.data.role == 'user'
+          || request.resource.data.role == 'counter'
+          || request.resource.data.role == 'center'
         );
 
-      // حذف: لا نسمح بالحذف من العميل مباشرة
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.role == resource.data.role;
+
       allow delete: if false;
     }
 
-    // قواعد خاصة بتطبيق "الأطفال" الذي يضيفه الآباء والموظفون
     match /children/{childId} {
-      function isAdmin() {
-        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
-      }
-      function isCenter() {
-        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'center';
-      }
-
-      // الأب يستخدم التطبيق لإضافة طفل خاص به، لا يمكنه الموافقة
-      allow create: if request.auth != null
+      allow create: if isSignedIn()
+        && isUser()
         && request.resource.data.parentId == request.auth.uid
         && request.resource.data.approved == false;
 
-      // القراءة مسموحة للأب، للمشرف أو للمركز
-      allow read: if request.auth != null && (
+      allow read: if isSignedIn() && (
         request.auth.uid == resource.data.parentId
-        || isAdmin()
-        || isCenter()
+        || isCounter()
       );
 
-      // التحديث: الأب يمكنه تعديل بياناته قبل الموافقة
-      // أما المركز أو المشرف فيسمح لهم بتعيين approved=true
-      allow update: if request.auth != null && (
+      allow update: if isSignedIn() && (
         (request.auth.uid == resource.data.parentId
           && resource.data.approved == false
           && request.resource.data.approved == resource.data.approved)
-        || ((isAdmin() || isCenter())
-            && request.resource.data.approved == true)
+        || isCounter()
       );
 
-      // لا نسمح بحذف من العميل مباشرة
+      allow delete: if isCounter();
+    }
+
+    match /vaccines/{vaccineId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isCounter();
+    }
+
+    match /centers/{centerId} {
+      allow read: if isSignedIn();
+      allow create, update: if isCounter();
       allow delete: if false;
     }
 
-    // إيقاف الوصول لباقي المستندات افتراضيًا
+    match /appointments/{appointmentId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && isUser()
+        && request.resource.data.parentId == request.auth.uid
+        && (
+          ownsChild(request.resource.data.childId)
+          || request.resource.data.parentId == request.auth.uid
+        );
+
+      allow update, delete: if isCounter();
+    }
+
+    match /vaccination_records/{recordId} {
+      allow read: if isSignedIn();
+
+      allow create: if isCounter() || (
+        isUser()
+        && request.resource.data.parentId == request.auth.uid
+        && request.resource.data.centerId == ''
+        && request.resource.data.approvedBy == ''
+        && request.resource.data.status == 'pending'
+      );
+
+      allow update, delete: if isCounter();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -2,8 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/child_model.dart';
 
 class ChildService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore _firestore;
   static const _collection = 'children';
+
+  ChildService({FirebaseFirestore? firestore})
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   Future<void> addChild({
     required String parentId,
@@ -24,46 +27,67 @@ class ChildService {
 
   Stream<List<ChildModel>> childrenForParent(String parentId) {
     final uid = parentId.trim();
-    // Stream all documents sorted by createdAt, then filter locally to match
-    // any record whose parentId string contains the user's UID. This handles
-    // cases where the stored parentId accidentally includes extra text.
     return _firestore
         .collection(_collection)
-        .orderBy('createdAt', descending: true)
+        .where('parentId', isEqualTo: uid)
         .snapshots()
-        .map((snap) => snap.docs
-            .map((d) => ChildModel.fromDocument(d))
-            .where((c) => c.parentId.contains(uid))
-            .toList());
+        .map(
+          (snap) => snap.docs.map((d) => ChildModel.fromDocument(d)).toList(),
+        );
   }
 
   Future<List<ChildModel>> fetchChildrenForParent(String parentId) async {
     final uid = parentId.trim();
-    // try exact match on server side first (fast when values are clean)
     final snap = await _firestore
         .collection(_collection)
         .where('parentId', isEqualTo: uid)
-        .orderBy('createdAt', descending: true)
         .get();
-    var results = snap.docs.map((d) => ChildModel.fromDocument(d)).toList();
-    if (results.isNotEmpty) return results;
-
-    // fallback: scan all children and filter locally
-    final all = await _firestore
-        .collection(_collection)
-        .orderBy('createdAt', descending: true)
-        .get();
-    return all.docs
-        .map((d) => ChildModel.fromDocument(d))
-        .where((c) => c.parentId.contains(uid))
-        .toList();
+    return snap.docs.map((d) => ChildModel.fromDocument(d)).toList();
   }
 
   Future<void> setApproved(String childId, bool approved) async {
-    await _firestore
-        .collection(_collection)
-        .doc(childId)
-        .update({'approved': approved});
+    await _firestore.collection(_collection).doc(childId).update({
+      'approved': approved,
+    });
+  }
+
+  Future<void> updateChild({
+    required String childId,
+    required String childName,
+    required String birthDate,
+    required String gender,
+    required bool approved,
+  }) async {
+    await _firestore.collection(_collection).doc(childId).update({
+      'childName': childName.trim(),
+      'birthDate': birthDate.trim(),
+      'gender': gender.trim(),
+      'approved': approved,
+    });
+  }
+
+  Future<void> deleteChildCascade(String childId) async {
+    final batch = _firestore.batch();
+    final childRef = _firestore.collection(_collection).doc(childId);
+
+    final appointments = await _firestore
+        .collection('appointments')
+        .where('childId', isEqualTo: childId.trim())
+        .get();
+    for (final doc in appointments.docs) {
+      batch.delete(doc.reference);
+    }
+
+    final records = await _firestore
+        .collection('vaccination_records')
+        .where('childId', isEqualTo: childId.trim())
+        .get();
+    for (final doc in records.docs) {
+      batch.delete(doc.reference);
+    }
+
+    batch.delete(childRef);
+    await batch.commit();
   }
 
   /// For admin/center usage: returns all children belonging to a specific
@@ -75,6 +99,16 @@ class ChildService {
   /// stream version for admin UI
   Stream<List<ChildModel>> childrenForUserStream(String userUid) {
     return childrenForParent(userUid.trim());
+  }
+
+  Stream<List<ChildModel>> allChildrenStream() {
+    return _firestore
+        .collection(_collection)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map((d) => ChildModel.fromDocument(d)).toList(),
+        );
   }
 
   /// One-time helper: trims whitespace from stored `parentId` fields across

@@ -12,6 +12,8 @@ class AuthService {
     required String fullName,
     required String phone,
     required String role,
+    String? centerName,
+    String? centerLocation,
   }) async {
     final userCredential = await _auth.createUserWithEmailAndPassword(
       email: email,
@@ -20,18 +22,28 @@ class AuthService {
 
     final user = userCredential.user!;
     final docRef = _firestore.collection('users').doc(user.uid);
+    final normalizedRole = role.trim();
 
     final data = {
       'uid': user.uid,
       'email': email.trim(),
       'fullName': fullName.trim(),
       'phone': phone.trim(),
-      'role': role.trim(),
+      'role': normalizedRole,
       'createdAt': FieldValue.serverTimestamp(),
     };
 
     try {
       await docRef.set(data);
+      if (normalizedRole == 'counter' || normalizedRole == 'center') {
+        await _firestore.collection('centers').add({
+          'centerName': (centerName ?? fullName).trim(),
+          'location': (centerLocation ?? '').trim(),
+          'phone': phone.trim(),
+          'userId': user.uid,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
       return user;
     } catch (e) {
       // rollback auth user if Firestore write fails
@@ -63,28 +75,26 @@ class AuthService {
   }
 
   /// Search for users by email or full name. Returns a list of user data maps.
-  ///
-  /// Currently only supports exact matches on email or fullName. This is a
-  /// lightweight helper used by administrators to look up other accounts.
   Future<List<Map<String, dynamic>>> searchUsers(String query) async {
-    if (query.isEmpty) return [];
-    final users = <Map<String, dynamic>>[];
+    final normalizedQuery = query.trim().toLowerCase();
+    if (normalizedQuery.isEmpty) return [];
 
-    // try email exact match first
-    final emailSnap = await _firestore.collection('users').where('email', isEqualTo: query.trim()).get();
-    for (var doc in emailSnap.docs) {
-      users.add(doc.data());
-    }
+    final snap = await _firestore
+        .collection('users')
+        .orderBy('createdAt', descending: true)
+        .limit(100)
+        .get();
 
-    // if we didn't find anything yet, try fullName
-    if (users.isEmpty) {
-      final nameSnap = await _firestore.collection('users').where('fullName', isEqualTo: query.trim()).get();
-      for (var doc in nameSnap.docs) {
-        users.add(doc.data());
-      }
-    }
+    final matches = snap.docs.map((doc) => doc.data()).where((user) {
+      final email = (user['email'] ?? '').toString().trim().toLowerCase();
+      final name = (user['fullName'] ?? '').toString().trim().toLowerCase();
+      final phone = (user['phone'] ?? '').toString().trim().toLowerCase();
+      return email.contains(normalizedQuery) ||
+          name.contains(normalizedQuery) ||
+          phone.contains(normalizedQuery);
+    }).toList();
 
-    return users;
+    return matches;
   }
 
   Future<void> signOut() => _auth.signOut();

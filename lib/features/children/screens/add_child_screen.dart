@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+
 import '../../../services/child_service.dart';
+import '../../../utils/app_ui.dart';
 
 class AddChildScreen extends StatefulWidget {
   final String parentId;
+
   const AddChildScreen({super.key, required this.parentId});
 
   @override
@@ -12,6 +15,7 @@ class AddChildScreen extends StatefulWidget {
 class _AddChildScreenState extends State<AddChildScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+
   DateTime? _selectedDob;
   String _gender = 'male';
   bool _isLoading = false;
@@ -31,6 +35,7 @@ class _AddChildScreenState extends State<AddChildScreen> {
       firstDate: DateTime(2000),
       lastDate: now,
     );
+
     if (picked != null) {
       setState(() => _selectedDob = picked);
     }
@@ -39,10 +44,11 @@ class _AddChildScreenState extends State<AddChildScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate() || _selectedDob == null) {
       setState(() {
-        _error = _selectedDob == null ? 'الرجاء اختيار تاريخ الولادة' : null;
+        _error = _selectedDob == null ? 'اختر تاريخ الميلاد أولًا' : null;
       });
       return;
     }
+
     setState(() {
       _isLoading = true;
       _error = null;
@@ -52,135 +58,201 @@ class _AddChildScreenState extends State<AddChildScreen> {
       await ChildService().addChild(
         parentId: widget.parentId,
         childName: _nameController.text.trim(),
-        birthDate: '${_selectedDob!.year.toString().padLeft(4,'0')}-${_selectedDob!.month.toString().padLeft(2,'0')}-${_selectedDob!.day.toString().padLeft(2,'0')}',
+        birthDate:
+            '${_selectedDob!.year.toString().padLeft(4, '0')}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}',
         gender: _gender,
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إضافة الطفل بنجاح')));
-        Navigator.of(context).pop();
-      }
-    } catch (e) {
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تمت إضافة الطفل بنجاح')));
+      Navigator.of(context).pop();
+    } catch (_) {
       setState(() {
-        _error = 'حدث خطأ أثناء الإضافة';
+        _error = 'تعذر إضافة الطفل الآن، حاول مرة أخرى.';
       });
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('إضافة طفل'),
-        centerTitle: true,
-        elevation: 0,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Form(
-          key: _formKey,
+  Widget _buildGenderChoice({
+    required String value,
+    required String title,
+    required IconData icon,
+  }) {
+    final selected = _gender == value;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _gender = value),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primarySoft : AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? AppColors.primary : AppColors.border,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'معلومات الطفل',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF333333),
-                    ),
+              Icon(
+                icon,
+                color: selected ? AppColors.primary : AppColors.textSecondary,
               ),
               const SizedBox(height: 8),
               Text(
-                'أدخل تفاصيل طفلك بدقة',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: const Color(0xFF666666),
-                    ),
-              ),
-              const SizedBox(height: 32),
-
-              // Name field
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'اسم الطفل'),
-                validator: (v) => v == null || v.isEmpty ? 'الرجاء إدخال اسم الطفل' : null,
-              ),
-              const SizedBox(height: 20),
-
-              // Gender selection
-              DropdownButtonFormField<String>(
-                value: _gender,
-                decoration: const InputDecoration(labelText: 'الجنس'),
-                items: const [
-                  DropdownMenuItem(value: 'male', child: Text('ذكر')),
-                  DropdownMenuItem(value: 'female', child: Text('أنثى')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _gender = v);
-                },
-              ),
-              const SizedBox(height: 20),
-
-              // Date of birth
-              GestureDetector(
-                onTap: _pickDob,
-                child: AbsorbPointer(
-                  child: TextFormField(
-                    decoration: InputDecoration(
-                      labelText: 'تاريخ الولادة',
-                      hintText: _selectedDob == null
-                          ? 'اختر تاريخاً'
-                          : '${_selectedDob!.year}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}',
-                    ),
-                    validator: (_) => _selectedDob == null ? 'الرجاء اختيار تاريخ الولادة' : null,
-                  ),
+                title,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: selected ? AppColors.primary : AppColors.textPrimary,
                 ),
               ),
-              
-              // Error message
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.red.withOpacity(0.3)),
-                  ),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: Colors.red, fontSize: 13),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 32),
-
-              // Submit button
-              _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : ElevatedButton(
-                      onPressed: _submit,
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        backgroundColor: const Color(0xFF4A90A4),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: const Text(
-                        'حفظ البيانات',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                      ),
-                    ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dobText = _selectedDob == null
+        ? 'اختر تاريخ الميلاد'
+        : '${_selectedDob!.year}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}';
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('إضافة طفل')),
+      body: SingleChildScrollView(
+        padding: AppThemeTokens.pagePadding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppCard(
+              color: AppColors.surfaceAlt,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Icon(
+                      Icons.child_care_outlined,
+                      color: AppColors.primary,
+                      size: 28,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'بيانات الطفل',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'أدخل بيانات الطفل بدقة ليظهر في السجل ويرتبط بالتطعيمات المتاحة والمواعيد المستقبلية.',
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AppThemeTokens.sectionGap,
+            AppCard(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      controller: _nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'اسم الطفل',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                      ),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                          ? 'أدخل اسم الطفل'
+                          : null,
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        _buildGenderChoice(
+                          value: 'male',
+                          title: 'ذكر',
+                          icon: Icons.boy_outlined,
+                        ),
+                        const SizedBox(width: 12),
+                        _buildGenderChoice(
+                          value: 'female',
+                          title: 'أنثى',
+                          icon: Icons.girl_outlined,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: _pickDob,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'تاريخ الميلاد',
+                          prefixIcon: Icon(Icons.calendar_month_outlined),
+                        ),
+                        child: Text(
+                          dobText,
+                          style: TextStyle(
+                            color: _selectedDob == null
+                                ? AppColors.textSecondary
+                                : AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.dangerSoft,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFF3C1C1)),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(
+                            color: AppColors.danger,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    _isLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : ElevatedButton.icon(
+                            onPressed: _submit,
+                            icon: const Icon(Icons.save_outlined),
+                            label: const Text('حفظ بيانات الطفل'),
+                          ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
